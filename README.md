@@ -1,12 +1,10 @@
-# prompt-cache-workbench
+# Prompt caching and token costs
 
-An offline simulator for the economics of **prompt (prefix) caching** in LLM
-APIs. It replays multi-turn agent sessions through a hash-based prefix cache
-with TTL eviction and accounts for every input token at the standard caching
-rate card (cache reads at 0.1x the base input price, cache writes at 1.25x),
-so you can see — without spending a cent — why a hot cache turns a $6 agent
-session into ~$1, and why a single stray timestamp can make caching *more*
-expensive than no caching at all.
+Simulate the cost of prompt caching across a multi-turn agent session.
+The simulator charges 0.1 times the base input price for a cache read
+and 1.25 times that price for a write. Compare a stable prompt prefix
+with one that includes a changing timestamp to see when caching saves
+money and when it adds cost. All calculations run offline.
 
 ## Why this exists
 
@@ -29,19 +27,21 @@ architectural discipline rather than a toggle:
   refreshes the clock, so steady traffic keeps the cache warm and an idle gap
   silently resets it.
 
-The simulator makes each of these mistakes injectable so their cost shows up
-as numbers instead of folklore. The metric it optimizes for is the one worth
-tracking like uptime:
+The simulator tracks the share of cache-eligible tokens served by reads.
+Let $`R`$ be the number of tokens read from the cache and $`W`$ the number
+written to it. Uncached tokens do not enter the denominator.
 
+```math
+\mathrm{hit\ rate} = \frac{R}{R+W}
 ```
-hit_rate = cache_read_input_tokens / (cache_read_input_tokens + cache_creation_input_tokens)
-```
+
+When there are no reads or writes, the report returns zero.
 
 A disciplined 50-turn, ~30-minute session with a ~20k-token static prefix
 lands in the same regime reported for production coding agents: a 90%+ hit
 rate and roughly 80% lower input cost, with total input around 2M tokens.
 
-## CODE MAP
+## Code map
 
 | Path | What it does |
 | --- | --- |
@@ -54,21 +54,7 @@ rate and roughly 80% lower input cost, with total input around 2M tokens.
 
 ## How a request flows
 
-```mermaid
-flowchart LR
-    subgraph Workload
-        SP[Static prefix<br/>system + tools + context] --> REQ[Turn request]
-        H[Conversation history<br/>grows ~800 tok/turn] --> REQ
-        U[New user message<br/>uncached tail] --> REQ
-    end
-    REQ --> PC{PrefixCache<br/>longest live prefix?}
-    PC -- "hash chain matches,<br/>TTL alive" --> RD[cache_read tokens<br/>0.10x price]
-    PC -- "diverged or expired" --> WR[cache_creation tokens<br/>1.25x price]
-    U --> RAW[input tokens<br/>1.00x price]
-    RD --> REP[SessionReport:<br/>hit rate + cost vs no-cache]
-    WR --> REP
-    RAW --> REP
-```
+![Prompt caching and token costs · Architecture and data flow](docs/architecture.svg)
 
 ## Run it
 
